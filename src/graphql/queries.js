@@ -34,19 +34,3 @@ export const listUserFiles = /* GraphQL */ `
     }
   }
 `;
-export const MyQuery = /* GraphQL */ `
-query MyQuery {
-  listUserFiles(filter: {owner: {eq: "Sam"}}) {
-    items {
-      id
-      title
-      description
-      filePath
-      owner
-      createdAt
-      updatedAt
-    }
-    nextToken
-  }
-}
-`;

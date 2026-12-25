@@ -1,70 +1,59 @@
-# Getting Started with Create React App
+# Audio Translator
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+A web app that translates speech. Sign in, upload an MP3, choose the source and target languages, and
+get back translated audio with a transcript. Built for SJSU CS 218 (Spring 2021) by Team 4.
 
-## Available Scripts
+## How it works
 
-In the project directory, you can run:
+```mermaid
+flowchart LR
+  App[React app] -->|sign in| Cognito
+  App -->|upload and play audio| S3
+  App -->|file list| AppSync --> DynamoDB
+  App -->|start and check status| API[API Gateway] --> SF[Step Functions]
+  SF -->|translated audio and transcript| S3
+```
 
-### `npm start`
+The `amplify/` folder defines sign-in, storage and the file database. The API Gateway endpoints and the
+Step Functions state machine that does the translation are **not in this repo**; the app reaches them
+through the settings in `.env`.
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+## Run it
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+You need Node 22.12 or later and access to the AWS account that hosts the backend.
 
-### `npm test`
+```sh
+npm install
+npm install -g @aws-amplify/cli
+amplify pull        # creates src/aws-exports.js
+npm start           # http://localhost:3000
+```
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+Without `src/aws-exports.js`, the app shows a setup message instead of the sign-in page.
 
-### `npm run build`
+| Command | What it does |
+|---|---|
+| `npm start` | Development server |
+| `npm test` | Tests |
+| `npm run lint` | ESLint |
+| `npm run build` | Production build in `build/` |
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+## Settings
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+Defaults are in `.env`; override them in `.env.local`. These values end up in the browser, so never put
+secrets in them.
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+| Variable | Purpose |
+|---|---|
+| `VITE_TRANSLATION_START_URL` | Endpoint that starts a translation |
+| `VITE_TRANSLATION_STATUS_URL` | Endpoint that reports its status |
+| `VITE_TRANSLATION_STATE_MACHINE_ARN` | State machine to run |
+| `VITE_TRANSLATION_SEND_TOKEN` | `true` sends the user's Cognito ID token to both endpoints |
 
-### `npm run eject`
+## Known limitations
 
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
-
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
-
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+- **Audio is shared between signed-in users.** Files are stored under `public/` in S3, where the
+  translation backend reads them. Private storage needs a change in that backend too.
+- **The translation endpoints may accept anonymous requests.** Add a Cognito authorizer to both, allow the
+  `Authorization` header in CORS, then set `VITE_TRANSLATION_SEND_TOKEN=true`.
+- Backend changes in `amplify/` only take effect after `amplify push`.

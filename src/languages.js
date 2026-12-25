@@ -1,0 +1,22 @@
+// These values are sent to the translation backend, so they must match what it expects.
+export const LANGUAGES = [
+  'Arabic',
+  'Chinese',
+  'Dutch',
+  'English, British',
+  'English, Indian',
+  'English, US',
+  'English, Australian',
+  'Spanish, European',
+  'Spanish, Mexican',
+  'French',
+  'French, Canadian',
+  'Hindi',
+  'German',
+  'Italian',
+  'Japanese',
+  'Korean',
+  'Portuguese',
+  'Russian',
+  'Turkish',
+];

@@ -2,54 +2,63 @@
   text-align: center;
 }
 
-.App-logo {
-  height: 10vmin;
-  pointer-events: none;
+.App main {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 16px;
 }
 
 .App-header {
-  background-color: #282c34;
-  min-height: 5vh;
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: calc(10px + 2vmin);
+  justify-content: space-between;
+  padding: 8px 24px;
+  background-color: #282c34;
   color: white;
 }
-.signOut {
-  position: relative;
-  right: -250px;
-  vertical-align: middle;
-  background-color: #FFA500;
-}
 
-.App-link {
-  color: #61dafb;
-}
-
-.userFileRoster {
-  display: flex;
-  flex-direction: column;
+.App-header h1 {
+  font-size: 1.5rem;
 }
 
 .userFileCard {
   display: flex;
-  justify-content: space-around;
-  padding: 5px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 16px;
 }
 
 .userFileTitle {
   font-weight: bold;
 }
 
-.theAudioPlayer {
+.uploadForm,
+.translateForm {
   display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
   justify-content: center;
+  margin: 16px 0;
+}
+
+.translateForm h2,
+.translateForm p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.translateForm select {
+  margin-left: 8px;
+  padding: 6px;
 }
 
 .transcript {
-  width: 700px;
+  display: block;
   height: 200px;
-  overflow: scroll;
-  justify-content: center;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid #ccc;
+  text-align: left;
+  white-space: pre-wrap;
 }
