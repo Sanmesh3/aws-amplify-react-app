@@ -1,6 +1,7 @@
 import { generateClient } from 'aws-amplify/api';
 import { getCurrentUser } from 'aws-amplify/auth';
 import { getUrl, uploadData } from 'aws-amplify/storage';
+import { v4 as uuid } from 'uuid';
 import { createUserFile } from '../graphql/mutations';
 import { listUserFiles } from '../graphql/queries';
 
@@ -31,14 +32,14 @@ export async function saveFile({ title, description, key }) {
   const { data } = await generateClient().graphql({
     query: createUserFile,
     variables: {
-      input: { id: crypto.randomUUID(), title, description, owner: username, filePath: key },
+      input: { id: uuid(), title, description, owner: username, filePath: key },
     },
   });
   return data.createUserFile;
 }
 
 export async function uploadFile({ title, description, file }) {
-  const key = `${crypto.randomUUID()}.mp3`;
+  const key = `${uuid()}.mp3`;
   await uploadData({
     path: toPath(key),
     data: file,

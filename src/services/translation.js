@@ -7,7 +7,7 @@ const {
   VITE_TRANSLATION_SEND_TOKEN: SEND_TOKEN,
 } = import.meta.env;
 
-const FIRST_CHECK_MS = 20_000;
+export const FIRST_CHECK_MS = 20_000;
 const CHECK_INTERVAL_MS = 10_000;
 const TIMEOUT_MS = 15 * 60_000;
 const MAX_FAILED_CHECKS = 3;
@@ -17,6 +17,9 @@ async function authHeaders() {
   const { tokens } = await fetchAuthSession();
   return { Authorization: tokens.idToken.toString() };
 }
+
+/** The job itself ended without a result, so checking on it again cannot help. */
+export class JobFailedError extends Error {}
 
 async function requestJson(url, options = {}) {
   const response = await fetch(url, {
@@ -42,7 +45,8 @@ function wait(ms, signal) {
   });
 }
 
-async function startTranslation({ key, sourceLang, targetLang, signal }) {
+/** Starts a translation and returns the ARN used to check on it. */
+export async function startTranslation({ key, sourceLang, targetLang, signal }) {
   const { executionArn } = await requestJson(START_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -58,19 +62,21 @@ async function startTranslation({ key, sourceLang, targetLang, signal }) {
 
 function toAudioKey(audioFile) {
   const key = audioFile?.match(/[0-9a-f-]{36}\.mp3$/i)?.[0];
-  if (!key) throw new Error('The translation finished without an audio file');
+  if (!key) throw new JobFailedError('The translation finished without an audio file');
   return key;
 }
 
-/** Runs a translation to completion and returns the storage key of the new audio file. */
-export async function translateFile({ key, sourceLang, targetLang, signal }) {
-  const executionArn = await startTranslation({ key, sourceLang, targetLang, signal });
+/**
+ * Waits for a translation and returns the storage key of the new audio file.
+ * Unless it throws a JobFailedError, it can be called again to keep waiting.
+ */
+export async function waitForTranslation(executionArn, { signal, firstCheckMs = 0 } = {}) {
   const statusUrl = `${STATUS_URL}?${new URLSearchParams({ executionStateArn: executionArn })}`;
   const deadline = Date.now() + TIMEOUT_MS;
   let failedChecks = 0;
 
-  await wait(FIRST_CHECK_MS, signal);
-  while (Date.now() < deadline) {
+  await wait(firstCheckMs, signal);
+  for (;;) {
     let result;
     try {
       result = await requestJson(statusUrl, { signal });
@@ -82,8 +88,12 @@ export async function translateFile({ key, sourceLang, targetLang, signal }) {
     }
 
     if (result?.statusCode === 200) return toAudioKey(result.audioFile);
-    if (result && result.statusCode !== 202) throw new Error('The translation failed');
+    if (result && result.statusCode !== 202) throw new JobFailedError('The translation failed');
+    // Give up only after a check says the job is still running. The computer may have
+    // slept past the deadline while the job finished.
+    if (result && Date.now() >= deadline) {
+      throw new Error('The translation is taking longer than expected');
+    }
     await wait(CHECK_INTERVAL_MS, signal);
   }
-  throw new Error('The translation took too long');
 }

@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button } from '@mui/material';
 import { getTranscript, listFiles, saveFile, uploadFile } from '../services/files';
-import { translateFile } from '../services/translation';
+import {
+  FIRST_CHECK_MS,
+  JobFailedError,
+  startTranslation,
+  waitForTranslation,
+} from '../services/translation';
 import FileList from './FileList';
 import TranslateForm from './TranslateForm';
 import UploadForm from './UploadForm';
@@ -11,6 +16,8 @@ export default function AudioTranslator({ onSignOut }) {
   const [showUpload, setShowUpload] = useState(false);
   const [uploadedFile, setUploadedFile] = useState(null);
   const [translating, setTranslating] = useState(false);
+  // A translation that still has to be checked on (no key yet) or saved (has a key).
+  const [unfinishedJob, setUnfinishedJob] = useState(null);
   const [transcript, setTranscript] = useState('');
   const [message, setMessage] = useState(null);
   const translation = useRef(null);
@@ -45,44 +52,67 @@ export default function AudioTranslator({ onSignOut }) {
     await refreshFiles();
   };
 
-  const handleTranslate = async ({ sourceLang, targetLang }) => {
+  const loadTranscript = async (key) => {
+    try {
+      setTranscript(await getTranscript(key));
+    } catch (error) {
+      console.error('Could not load transcript', error);
+      setTranscript('The transcript could not be loaded.');
+    }
+  };
+
+  const finishJob = async (job, options) => {
+    let { key } = job;
+    if (!key) {
+      key = await waitForTranslation(job.executionArn, options);
+      setUnfinishedJob({ ...job, key });
+      await loadTranscript(key);
+    }
+
+    try {
+      await saveFile({ title: job.title, description: 'Converted', key });
+    } catch (error) {
+      console.error('Could not save the translation', error);
+      showError('The translation finished, but it could not be added to your files.');
+      return;
+    }
+    setUnfinishedJob(null);
+    setMessage({ severity: 'success', text: 'Translation complete.' });
+    await refreshFiles();
+  };
+
+  const runTranslation = async (task) => {
     const controller = new AbortController();
     translation.current = controller;
     setTranslating(true);
-    setTranscript('');
     setMessage({ severity: 'info', text: 'Translating. This can take a few minutes.' });
-
     try {
-      const key = await translateFile({
-        key: uploadedFile.filePath,
-        sourceLang,
-        targetLang,
-        signal: controller.signal,
-      });
-      await saveFile({
-        title: `${uploadedFile.title}: ${sourceLang} To ${targetLang}`,
-        description: 'Converted',
-        key,
-      });
-      setMessage({
-        severity: 'success',
-        text: `Translation from ${sourceLang} to ${targetLang} complete.`,
-      });
-      await refreshFiles();
-      try {
-        setTranscript(await getTranscript(key));
-      } catch (error) {
-        console.error('Could not load transcript', error);
-        showError('The audio was translated, but its transcript could not be loaded.');
-      }
+      await task(controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return;
       console.error('Translation failed', error);
-      showError(`${error.message}. Please try again.`);
+      if (error instanceof JobFailedError) setUnfinishedJob(null);
+      showError(`${error.message ?? 'Something went wrong'}. Please try again.`);
     } finally {
       setTranslating(false);
     }
   };
+
+  const handleTranslate = ({ sourceLang, targetLang }) =>
+    runTranslation(async (signal) => {
+      setTranscript('');
+      const executionArn = await startTranslation({
+        key: uploadedFile.filePath,
+        sourceLang,
+        targetLang,
+        signal,
+      });
+      const job = { executionArn, title: `${uploadedFile.title}: ${sourceLang} To ${targetLang}` };
+      setUnfinishedJob(job);
+      await finishJob(job, { signal, firstCheckMs: FIRST_CHECK_MS });
+    });
+
+  const handleResume = () => runTranslation((signal) => finishJob(unfinishedJob, { signal }));
 
   return (
     <div className="App">
@@ -97,6 +127,11 @@ export default function AudioTranslator({ onSignOut }) {
           <Alert severity={message.severity} onClose={() => setMessage(null)}>
             {message.text}
           </Alert>
+        )}
+        {unfinishedJob && !translating && (
+          <Button variant="outlined" onClick={handleResume}>
+            {unfinishedJob.key ? 'Save translation again' : 'Check translation again'}
+          </Button>
         )}
         <h2>Your files</h2>
         <FileList files={files} onError={showError} />

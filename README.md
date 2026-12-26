@@ -26,10 +26,16 @@ You need Node 24 (22.12 or later also works) and access to the AWS account that 
 npm install
 npm install -g @aws-amplify/cli
 amplify pull --appId d385yoh4dn6um3 --envName dev   # creates src/aws-exports.js
+git diff amplify/                                   # see the warning below
 npm start                                           # http://localhost:3000
 ```
 
-Without `src/aws-exports.js`, the app shows a setup message instead of the sign-in page.
+> **Check `amplify/` after every pull.** `amplify pull` can replace these files with the versions deployed in
+> AWS. If the diff removes the `@auth` rule in `schema.graphql` or the Node 22 runtimes, run
+> `git restore amplify/`. Never run `amplify push` while that diff is showing, because it would leave file
+> records open to every signed-in user.
+
+Without `src/aws-exports.js`, `npm start` shows a setup message and `npm run build` fails.
 
 | Command | What it does |
 |---|---|

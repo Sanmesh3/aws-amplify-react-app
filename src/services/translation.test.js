@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { translateFile } from './translation';
+import { JobFailedError, startTranslation, waitForTranslation } from './translation';
 
 vi.mock('aws-amplify/auth', () => ({ fetchAuthSession: vi.fn() }));
 
@@ -10,7 +10,7 @@ const json = (body, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () 
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ executionArn: ARN })));
+  vi.stubGlobal('fetch', vi.fn());
 });
 
 afterEach(() => {
@@ -18,22 +18,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('waits for the job and returns the audio key', async () => {
-  fetch
-    .mockResolvedValueOnce(json({ statusCode: 202 }))
-    .mockResolvedValueOnce(json({ statusCode: 200, audioFile: `s3://bucket/public/${KEY}` }));
+test('starts a job with the chosen file and languages', async () => {
+  fetch.mockResolvedValueOnce(json({ executionArn: ARN }));
 
-  const result = translateFile(request);
-  await vi.runAllTimersAsync();
-
-  expect(await result).toBe(KEY);
+  expect(await startTranslation(request)).toBe(ARN);
   const sent = JSON.parse(fetch.mock.calls[0][1].body);
   expect(JSON.parse(sent.input)).toEqual({
     file: 'in.mp3',
     sourceLang: 'French',
     targetLang: 'Hindi',
   });
-  expect(new URL(fetch.mock.calls[1][0]).searchParams.get('executionStateArn')).toBe(ARN);
+});
+
+test('waits for the job and returns the audio key', async () => {
+  fetch
+    .mockResolvedValueOnce(json({ statusCode: 202 }))
+    .mockResolvedValueOnce(json({ statusCode: 200, audioFile: `s3://bucket/public/${KEY}` }));
+
+  const result = waitForTranslation(ARN);
+  await vi.runAllTimersAsync();
+
+  expect(await result).toBe(KEY);
+  expect(new URL(fetch.mock.calls[0][0]).searchParams.get('executionStateArn')).toBe(ARN);
 });
 
 test('survives one failed status check', async () => {
@@ -41,26 +47,44 @@ test('survives one failed status check', async () => {
     .mockRejectedValueOnce(new TypeError('offline'))
     .mockResolvedValueOnce(json({ statusCode: 200, audioFile: KEY }));
 
-  const result = translateFile(request);
+  const result = waitForTranslation(ARN);
+  await vi.runAllTimersAsync();
+  expect(await result).toBe(KEY);
+});
+
+test('finds a job that finished while the computer slept past the deadline', async () => {
+  fetch
+    .mockResolvedValueOnce(json({ statusCode: 202 }))
+    .mockRejectedValueOnce(new TypeError('Wi-Fi is still reconnecting'))
+    .mockResolvedValueOnce(json({ statusCode: 200, audioFile: KEY }));
+
+  const result = waitForTranslation(ARN);
+  await vi.advanceTimersByTimeAsync(1000);
+  vi.setSystemTime(Date.now() + 60 * 60_000);
   await vi.runAllTimersAsync();
   expect(await result).toBe(KEY);
 });
 
 test.each([
-  ['the job fails', () => fetch.mockResolvedValue(json({ statusCode: 400 })), 'failed'],
-  ['checks keep failing', () => fetch.mockResolvedValue(json({}, false)), 'returned 500'],
-  ['the job never ends', () => fetch.mockResolvedValue(json({ statusCode: 202 })), 'too long'],
-])('rejects when %s', async (_name, arrange, message) => {
-  arrange();
-  const assertion = expect(translateFile(request)).rejects.toThrow(message);
+  ['the job fails', json({ statusCode: 400 }), 'failed', true],
+  ['the job has no audio', json({ statusCode: 200 }), 'without an audio file', true],
+  ['checks keep failing', json({}, false), 'returned 500', false],
+  ['the job never ends', json({ statusCode: 202 }), 'longer than expected', false],
+])('rejects when %s', async (_name, response, message, jobFailed) => {
+  fetch.mockResolvedValue(response);
+  const caught = waitForTranslation(ARN).catch((error) => error);
   await vi.runAllTimersAsync();
-  await assertion;
+
+  const error = await caught;
+  expect(error.message).toContain(message);
+  expect(error instanceof JobFailedError).toBe(jobFailed);
 });
 
 test('stops checking when aborted', async () => {
+  fetch.mockResolvedValue(json({ statusCode: 202 }));
   const controller = new AbortController();
   const assertion = expect(
-    translateFile({ ...request, signal: controller.signal }),
+    waitForTranslation(ARN, { signal: controller.signal }),
   ).rejects.toThrow();
   await vi.advanceTimersByTimeAsync(1000);
   controller.abort();
